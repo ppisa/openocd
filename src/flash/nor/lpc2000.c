@@ -724,6 +724,7 @@ static int lpc2000_iap_call(struct flash_bank *bank, struct working_area *iap_wo
 	struct lpc2000_flash_bank *lpc2000_info = bank->driver_priv;
 	struct target *target = bank->target;
 
+<<<<<<< HEAD
 	struct arm_algorithm arm_algo;	/* for LPC2000 */
 	struct armv7m_algorithm armv7m_info;	/* for LPC8xx/LPC1xxx/LPC4xxx/LPC5410x */
 	uint32_t iap_entry_point = 0;	/* to make compiler happier */
@@ -759,6 +760,36 @@ static int lpc2000_iap_call(struct flash_bank *bank, struct working_area *iap_wo
 	default:
 		LOG_ERROR("BUG: unknown lpc2000->variant encountered");
 		exit(-1);
+=======
+	struct arm_algorithm arm_info;	/* for LPC1700 */
+	uint32_t iap_entry_point = 0;	/* to make compiler happier */
+
+	switch (lpc2000_info->variant) {
+		case lpc800:
+		case lpc1100:
+		case lpc1700:
+		case lpc_auto:
+			arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+			arm_info.core_mode = ARM_MODE_THREAD;
+			iap_entry_point = 0x1fff1ff1;
+			break;
+		case lpc2000_v1:
+		case lpc2000_v2:
+			arm_info.common_magic = ARM_COMMON_MAGIC;
+			arm_info.core_mode = ARM_MODE_SVC;
+			arm_info.core_state = ARM_STATE_ARM;
+			iap_entry_point = 0x7ffffff1;
+			break;
+		case lpc4300:
+			arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+			arm_info.core_mode = ARM_MODE_THREAD;
+			/* read out IAP entry point from ROM driver table at 0x10400100 */
+			target_read_u32(target, 0x10400100, &iap_entry_point);
+			break;
+		default:
+			LOG_ERROR("BUG: unknown lpc2000->variant encountered");
+			exit(-1);
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 	}
 
 	if (lpc2000_info->iap_entry_alternative != 0x0)
@@ -808,6 +839,7 @@ static int lpc2000_iap_call(struct flash_bank *bank, struct working_area *iap_wo
 		buf_set_u32(reg_params[4].value, 0, 32, (iap_working_area->address + 0x04) | 1);
 		/* bit0 of LR = 1 to return in Thumb mode */
 
+<<<<<<< HEAD
 		target_run_algorithm(target, 2, mem_params, 5, reg_params, iap_working_area->address, 0, 10000,
 				&armv7m_info);
 		break;
@@ -817,17 +849,37 @@ static int lpc2000_iap_call(struct flash_bank *bank, struct working_area *iap_wo
 		init_reg_param(&reg_params[3], "sp_svc", 32, PARAM_OUT);
 		buf_set_u32(reg_params[3].value, 0, 32,
 			iap_working_area->address + IAP_CODE_LEN + lpc2000_info->iap_max_stack);
+=======
+			target_run_algorithm(target, 2, mem_params, 5, reg_params, iap_working_area->address, 0, 10000,
+					&arm_info);
+			break;
+		case lpc2000_v1:
+		case lpc2000_v2:
+			/* IAP stack */
+			init_reg_param(&reg_params[3], "sp_svc", 32, PARAM_OUT);
+			buf_set_u32(reg_params[3].value, 0, 32,
+				iap_working_area->address + IAP_CODE_LEN + lpc2000_info->iap_max_stack);
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 
 		/* return address */
 		init_reg_param(&reg_params[4], "lr_svc", 32, PARAM_OUT);
 		buf_set_u32(reg_params[4].value, 0, 32, iap_working_area->address + 0x04);
 
+<<<<<<< HEAD
 		target_run_algorithm(target, 2, mem_params, 5, reg_params, iap_working_area->address,
 				iap_working_area->address + 0x4, 10000, &arm_algo);
 		break;
 	default:
 		LOG_ERROR("BUG: unknown lpc2000->variant encountered");
 		exit(-1);
+=======
+			target_run_algorithm(target, 2, mem_params, 5, reg_params, iap_working_area->address,
+					iap_working_area->address + 0x4, 10000, &arm_info);
+			break;
+		default:
+			LOG_ERROR("BUG: unknown lpc2000->variant encountered");
+			exit(-1);
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 	}
 
 	int status_code = target_buffer_get_u32(target, mem_params[1].value);

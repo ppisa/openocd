@@ -450,8 +450,17 @@ static int stm32x_write_block_async(struct flash_bank *bank, const uint8_t *buff
 	uint32_t buffer_size;
 	struct working_area *write_algorithm;
 	struct working_area *source;
+<<<<<<< HEAD
 	struct armv7m_algorithm armv7m_info;
 	int retval;
+=======
+	uint32_t address = bank->base + offset;
+	struct reg_param reg_params[5];
+	struct arm_algorithm arm_info;
+	int retval = ERROR_OK;
+
+	/* see contrib/loaders/flash/stm32f1x.S for src */
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 
 	static const uint8_t stm32x_flash_write_code[] = {
 #include "../../../contrib/loaders/flash/stm32/stm32f1x.inc"
@@ -506,15 +515,15 @@ static int stm32x_write_block_async(struct flash_bank *bank, const uint8_t *buff
 	buf_set_u32(reg_params[3].value, 0, 32, source->address + source->size);
 	buf_set_u32(reg_params[4].value, 0, 32, address);
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 
 	retval = target_run_flash_async_algorithm(target, buffer, hwords_count, 2,
 			0, NULL,
 			ARRAY_SIZE(reg_params), reg_params,
 			source->address, source->size,
 			write_algorithm->address, 0,
-			&armv7m_info);
+			&arm_info);
 
 	if (retval == ERROR_FLASH_OPERATION_FAILED) {
 		/* Actually we just need to check for programming errors

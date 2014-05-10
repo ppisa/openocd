@@ -1306,6 +1306,7 @@ static int kinetis_write_block(struct flash_bank *bank, const uint8_t *buffer,
 	uint32_t buffer_size;
 	struct working_area *write_algorithm;
 	struct working_area *source;
+<<<<<<< HEAD
 	struct kinetis_flash_bank *k_bank = bank->driver_priv;
 	uint32_t address = k_bank->prog_base + offset;
 	uint32_t end_address;
@@ -1313,6 +1314,35 @@ static int kinetis_write_block(struct flash_bank *bank, const uint8_t *buffer,
 	struct armv7m_algorithm armv7m_info;
 	int retval;
 	uint8_t fstat;
+=======
+	uint32_t address = bank->base + offset;
+	struct reg_param reg_params[3];
+	struct arm_algorithm arm_info;
+	int retval = ERROR_OK;
+
+	/* Params:
+	 * r0 - workarea buffer
+	 * r1 - target address
+	 * r2 - wordcount
+	 * Clobbered:
+	 * r4 - tmp
+	 * r5 - tmp
+	 * r6 - tmp
+	 * r7 - tmp
+	 */
+
+	/* Increase buffer_size if needed */
+	if (buffer_size < (target->working_area_size/2))
+		buffer_size = (target->working_area_size/2);
+
+	LOG_INFO("Kinetis: FLASH Write ...");
+
+	/* check code alignment */
+	if (offset & 0x1) {
+		LOG_WARNING("offset 0x%" PRIx32 " breaks required 2-byte alignment", offset);
+		return ERROR_FLASH_DST_BREAKS_ALIGNMENT;
+	}
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 
 	/* allocate working area with flash programming code */
 	if (target_alloc_working_area(target, sizeof(kinetis_flash_write_code),
@@ -1341,8 +1371,8 @@ static int kinetis_write_block(struct flash_bank *bank, const uint8_t *buffer,
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	}
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 
 	init_reg_param(&reg_params[0], "r0", 32, PARAM_IN_OUT); /* address */
 	init_reg_param(&reg_params[1], "r1", 32, PARAM_OUT); /* word count */
@@ -1366,6 +1396,7 @@ static int kinetis_write_block(struct flash_bank *bank, const uint8_t *buffer,
 	if (retval == ERROR_FLASH_OPERATION_FAILED) {
 		end_address = buf_get_u32(reg_params[0].value, 0, 32);
 
+<<<<<<< HEAD
 		LOG_ERROR("Error writing flash at %08" PRIx32, end_address);
 
 		retval = target_read_u8(target, FTFX_FSTAT, &fstat);
@@ -1374,6 +1405,14 @@ static int kinetis_write_block(struct flash_bank *bank, const uint8_t *buffer,
 
 			/* reset error flags */
 			target_write_u8(target, FTFX_FSTAT, 0x70);
+=======
+		retval = target_run_algorithm(target, 0, NULL, 3, reg_params,
+				write_algorithm->address, 0, 100000, &arm_info);
+		if (retval != ERROR_OK) {
+			LOG_ERROR("Error executing kinetis Flash programming algorithm");
+			retval = ERROR_FLASH_OPERATION_FAILED;
+			break;
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 		}
 	} else if (retval != ERROR_OK)
 		LOG_ERROR("Error executing kinetis Flash programming algorithm");

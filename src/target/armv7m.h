@@ -302,12 +302,15 @@ target_to_armv7m_safe(struct target *target)
 	return armv7m;
 }
 
+<<<<<<< HEAD
 struct armv7m_algorithm {
 	unsigned int common_magic;
 
 	enum arm_mode core_mode;
 };
 
+=======
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 struct reg_cache *armv7m_build_reg_cache(struct target *target);
 void armv7m_free_reg_cache(struct target *target);
 

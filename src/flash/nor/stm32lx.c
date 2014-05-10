@@ -440,8 +440,13 @@ static int stm32lx_write_half_pages(struct flash_bank *bank, const uint8_t *buff
 	struct working_area *source;
 	uint32_t address = bank->base + offset;
 
+<<<<<<< HEAD
 	struct reg_param reg_params[5];
 	struct armv7m_algorithm armv7m_info;
+=======
+	struct reg_param reg_params[3];
+	struct arm_algorithm arm_info;
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 
 	int retval = ERROR_OK;
 
@@ -496,8 +501,8 @@ static int stm32lx_write_half_pages(struct flash_bank *bank, const uint8_t *buff
 		}
 	}
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 	init_reg_param(&reg_params[0], "r0", 32, PARAM_OUT);
 	init_reg_param(&reg_params[1], "r1", 32, PARAM_OUT);
 	init_reg_param(&reg_params[2], "r2", 32, PARAM_OUT);
@@ -553,9 +558,15 @@ static int stm32lx_write_half_pages(struct flash_bank *bank, const uint8_t *buff
 		buf_set_u32(reg_params[4].value, 0, 32, stm32lx_info->flash_base);
 
 		/* 5: Execute the bunch of code */
+<<<<<<< HEAD
 		retval = target_run_algorithm(target, 0, NULL,
 				ARRAY_SIZE(reg_params), reg_params,
 				write_algorithm->address, 0, 10000, &armv7m_info);
+=======
+		retval = target_run_algorithm(target, 0, NULL, sizeof(reg_params)
+				/ sizeof(*reg_params), reg_params,
+				write_algorithm->address, 0, 10000, &arm_info);
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 		if (retval != ERROR_OK)
 			break;
 

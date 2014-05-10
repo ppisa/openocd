@@ -556,7 +556,7 @@ int armv7m_start_algorithm(struct target *target,
 {
 	struct armv7m_algorithm_scratchpad *scratchpad;
 	struct armv7m_common *armv7m = target_to_armv7m(target);
-	struct armv7m_algorithm *armv7m_algorithm_info = arch_info;
+	struct arm_algorithm *algorithm_info = arch_info;
 	enum arm_mode core_mode = armv7m->arm.core_mode;
 	int retval = ERROR_OK;
 
@@ -574,8 +574,13 @@ int armv7m_start_algorithm(struct target *target,
 		LOG_TARGET_ERROR(target, "current target isn't an ARMV7M target");
 		return ERROR_TARGET_INVALID;
 	}
+	
+	if (algorithm_info->common_magic != ARMV7M_COMMON_MAGIC) {
+		LOG_ERROR("current target isn't an ARMV7M target");
+		return ERROR_TARGET_INVALID;
+	}
 
-	scratchpad->common_magic = armv7m_algorithm_info->common_magic;
+	scratchpad->common_magic = algorithm_info->common_magic;
 
 	if (target->state != TARGET_HALTED) {
 		LOG_TARGET_ERROR(target, "not halted (start target algo)");
@@ -669,6 +674,22 @@ int armv7m_start_algorithm(struct target *target,
 			0, 1, armv7m_algorithm_info->core_mode);
 		armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL].dirty = true;
 		armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL].valid = true;
+	}
+
+	if (algorithm_info->core_mode != ARM_MODE_ANY &&
+	    algorithm_info->core_mode != core_mode) {
+		/* we cannot set ARM_MODE_HANDLER, so use ARM_MODE_THREAD instead */
+		if (algorithm_info->core_mode == ARM_MODE_HANDLER) {
+			algorithm_info->core_mode = ARM_MODE_THREAD;
+			LOG_INFO("ARM_MODE_HANDLER not currently supported, using ARM_MODE_THREAD instead");
+		}
+
+		LOG_DEBUG("setting core_mode: 0x%2.2x", algorithm_info->core_mode);
+
+		struct reg *control = &armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL];
+		buf_set_u32(control->value, 0, 1, algorithm_info->core_mode);
+		control->dirty = 1;
+		control->valid = 1;
 	}
 
 	/* save previous core mode */
@@ -995,7 +1016,7 @@ int armv7m_checksum_memory(struct target *target,
 	target_addr_t address, uint32_t count, uint32_t *checksum)
 {
 	struct working_area *crc_algorithm;
-	struct armv7m_algorithm armv7m_info;
+	struct arm_algorithm arm_info;
 	struct reg_param reg_params[2];
 	int retval;
 
@@ -1012,8 +1033,8 @@ int armv7m_checksum_memory(struct target *target,
 	if (retval != ERROR_OK)
 		goto cleanup;
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 
 	init_reg_param(&reg_params[0], "r0", 32, PARAM_IN_OUT);
 	init_reg_param(&reg_params[1], "r1", 32, PARAM_OUT);
@@ -1025,7 +1046,7 @@ int armv7m_checksum_memory(struct target *target,
 
 	retval = target_run_algorithm(target, 0, NULL, 2, reg_params, crc_algorithm->address,
 			crc_algorithm->address + (sizeof(cortex_m_crc_code) - 6),
-			timeout, &armv7m_info);
+			timeout, &arm_info);
 
 	if (retval == ERROR_OK)
 		*checksum = buf_get_u32(reg_params[0].value, 0, 32);
@@ -1047,9 +1068,14 @@ int armv7m_blank_check_memory(struct target *target,
 	uint8_t erased_value, unsigned int *checked)
 {
 	struct working_area *erase_check_algorithm;
+<<<<<<< HEAD
 	struct working_area *erase_check_params;
 	struct reg_param reg_params[2];
 	struct armv7m_algorithm armv7m_info;
+=======
+	struct reg_param reg_params[3];
+	struct arm_algorithm arm_info;
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 	int retval;
 
 	static bool timed_out;
@@ -1125,8 +1151,8 @@ int armv7m_blank_check_memory(struct target *target,
 	LOG_TARGET_DEBUG(target, "Starting erase check of %d blocks, parameters@"
 		 TARGET_ADDR_FMT, blocks_to_check, erase_check_params->address);
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 
 	init_reg_param(&reg_params[0], "r0", 32, PARAM_OUT);
 	buf_set_u32(reg_params[0].value, 0, 32, erase_check_params->address);
@@ -1138,12 +1164,23 @@ int armv7m_blank_check_memory(struct target *target,
 	unsigned int timeout = (timed_out ? 30000 : 2000) + total_size * 3 / 1000;
 
 	retval = target_run_algorithm(target,
+<<<<<<< HEAD
 				0, NULL,
 				ARRAY_SIZE(reg_params), reg_params,
 				erase_check_algorithm->address,
 				erase_check_algorithm->address + (code_size - 2),
 				timeout,
 				&armv7m_info);
+=======
+			0,
+			NULL,
+			3,
+			reg_params,
+			erase_check_algorithm->address,
+			erase_check_algorithm->address + (sizeof(erase_check_code) - 2),
+			10000,
+			&arm_info);
+>>>>>>> 66cc2bd67 (armv7m: Remove struct armv7m_algorithm)
 
 	timed_out = retval == ERROR_TARGET_TIMEOUT;
 	if (retval != ERROR_OK && !timed_out)

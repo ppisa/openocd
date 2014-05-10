@@ -739,6 +739,7 @@ static int efm32x_write_block(struct flash_bank *bank, const uint8_t *buf,
 	struct reg_param reg_params[5];
 	struct armv7m_algorithm armv7m_info;
 	struct efm32x_flash_chip *efm32x_info = bank->driver_priv;
+	struct arm_algorithm arm_info;
 	int ret = ERROR_OK;
 
 	/* see contrib/loaders/flash/efm32.S for src */
@@ -848,15 +849,15 @@ static int efm32x_write_block(struct flash_bank *bank, const uint8_t *buf,
 	buf_set_u32(reg_params[3].value, 0, 32, source->address + source->size);
 	buf_set_u32(reg_params[4].value, 0, 32, address);
 
-	armv7m_info.common_magic = ARMV7M_COMMON_MAGIC;
-	armv7m_info.core_mode = ARM_MODE_THREAD;
+	arm_info.common_magic = ARMV7M_COMMON_MAGIC;
+	arm_info.core_mode = ARM_MODE_THREAD;
 
 	ret = target_run_flash_async_algorithm(target, buf, count, 4,
 			0, NULL,
 			5, reg_params,
 			source->address, source->size,
 			write_algorithm->address, 0,
-			&armv7m_info);
+			&arm_info);
 
 	if (ret == ERROR_FLASH_OPERATION_FAILED) {
 		LOG_ERROR("flash write failed at address 0x%"PRIx32,
