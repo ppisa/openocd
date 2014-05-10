@@ -40,6 +40,12 @@
 #define _DEBUG_INSTRUCTION_EXECUTION_
 #endif
 
+struct armv7m_algorithm_scratchpad {
+	int common_magic;
+	enum arm_mode core_mode;
+	uint32_t context[ARMV7M_LAST_REG]; /* ARMV7M_NUM_REGS */
+};
+
 static const char * const armv7m_exception_strings[] = {
 	"", "Reset", "NMI", "HardFault",
 	"MemManage", "BusFault", "UsageFault", "SecureFault",
@@ -548,10 +554,18 @@ int armv7m_start_algorithm(struct target *target,
 	target_addr_t entry_point, target_addr_t exit_point,
 	void *arch_info)
 {
+	struct armv7m_algorithm_scratchpad *scratchpad;
 	struct armv7m_common *armv7m = target_to_armv7m(target);
 	struct armv7m_algorithm *armv7m_algorithm_info = arch_info;
 	enum arm_mode core_mode = armv7m->arm.core_mode;
 	int retval = ERROR_OK;
+
+	scratchpad = target_allocate_algorithm_scratchpad(target,
+							  sizeof(struct armv7m_algorithm_scratchpad));
+	if (!scratchpad) {
+		LOG_ERROR("can't allocate a scratchpad area to run the algorithm");
+		return ERROR_FAIL;
+	}
 
 	/* NOTE: armv7m_run_algorithm requires that each algorithm uses a software breakpoint
 	 * at the exit point */
@@ -561,9 +575,18 @@ int armv7m_start_algorithm(struct target *target,
 		return ERROR_TARGET_INVALID;
 	}
 
+	scratchpad->common_magic = armv7m_algorithm_info->common_magic;
+
 	if (target->state != TARGET_HALTED) {
 		LOG_TARGET_ERROR(target, "not halted (start target algo)");
 		return ERROR_TARGET_NOT_HALTED;
+	}
+
+	/* refresh core register cache
+	 * Not needed if core register cache is always consistent with target process state */
+	for (unsigned i = 0; i < ARRAY_SIZE(scratchpad->context); i++) {
+		struct reg *r = &armv7m->arm.core_cache->reg_list[i];
+		scratchpad->context[i] = buf_get_u32(r->value, 0, 32);
 	}
 
 	/* Store all non-debug execution registers to armv7m_algorithm_info context */
@@ -649,7 +672,7 @@ int armv7m_start_algorithm(struct target *target,
 	}
 
 	/* save previous core mode */
-	armv7m_algorithm_info->core_mode = core_mode;
+	scratchpad->core_mode = core_mode;
 
 	retval = target_resume(target, false, entry_point, true, true);
 
@@ -663,9 +686,17 @@ int armv7m_wait_algorithm(struct target *target,
 	target_addr_t exit_point, unsigned int timeout_ms,
 	void *arch_info)
 {
+	const struct armv7m_algorithm_scratchpad *scratchpad;
 	struct armv7m_common *armv7m = target_to_armv7m(target);
-	struct armv7m_algorithm *armv7m_algorithm_info = arch_info;
+
 	int retval = ERROR_OK;
+
+	scratchpad = target_get_algorithm_scratchpad(target);
+
+	if (!scratchpad) {
+		LOG_ERROR("scratchpad area was not previously allocated");
+		return ERROR_FAIL;
+	}
 
 	/* NOTE: armv7m_run_algorithm requires that each algorithm uses a software breakpoint
 	 * at the exit point */
@@ -675,16 +706,23 @@ int armv7m_wait_algorithm(struct target *target,
 		return ERROR_TARGET_INVALID;
 	}
 
+	if (scratchpad->common_magic != ARMV7M_COMMON_MAGIC) {
+		LOG_ERROR("current target isn't an ARMV7M target");
+		retval = ERROR_TARGET_INVALID;
+		goto free_scratchpad;
+	}
+
 	retval = target_wait_state(target, TARGET_HALTED, timeout_ms);
 	/* If the target fails to halt due to the breakpoint, force a halt */
 	if (retval != ERROR_OK || target->state != TARGET_HALTED) {
 		retval = target_halt(target);
 		if (retval != ERROR_OK)
-			return retval;
+			goto free_scratchpad;
 		retval = target_wait_state(target, TARGET_HALTED, 500);
 		if (retval != ERROR_OK)
-			return retval;
-		return ERROR_TARGET_TIMEOUT;
+			goto free_scratchpad;
+		retval = ERROR_TARGET_TIMEOUT;
+		goto free_scratchpad;
 	}
 
 	if (exit_point) {
@@ -697,6 +735,15 @@ int armv7m_wait_algorithm(struct target *target,
 		}
 	}
 
+	armv7m->load_core_reg_u32(target, 15, &pc);
+	if (exit_point && (pc != exit_point)) {
+		LOG_DEBUG("failed algorithm halted at 0x%" PRIx32 ", expected 0x%" PRIx32,
+			pc,
+			exit_point);
+		retval = ERROR_TARGET_TIMEOUT;
+		goto free_scratchpad;
+	}
+
 	/* Read memory values to mem_params[] */
 	for (int i = 0; i < num_mem_params; i++) {
 		if (mem_params[i].direction != PARAM_OUT) {
@@ -704,7 +751,7 @@ int armv7m_wait_algorithm(struct target *target,
 					mem_params[i].size,
 					mem_params[i].value);
 			if (retval != ERROR_OK)
-				return retval;
+				goto free_scratchpad;
 		}
 	}
 
@@ -717,15 +764,16 @@ int armv7m_wait_algorithm(struct target *target,
 
 			if (!reg) {
 				LOG_TARGET_ERROR(target, "BUG: register '%s' not found",
-					reg_params[i].reg_name);
-				return ERROR_COMMAND_SYNTAX_ERROR;
+				retval = ERROR_COMMAND_SYNTAX_ERROR;
+				goto free_scratchpad;
 			}
 
 			if (reg->size != reg_params[i].size) {
 				LOG_TARGET_ERROR(target,
 					"BUG: register '%s' size doesn't match reg_params[i].size",
 					reg_params[i].reg_name);
-				return ERROR_COMMAND_SYNTAX_ERROR;
+				retval = ERROR_COMMAND_SYNTAX_ERROR;
+				goto free_scratchpad;
 			}
 
 			buf_set_u32(reg_params[i].value, 0, 32, buf_get_u32(reg->value, 0, 32));
@@ -747,6 +795,18 @@ int armv7m_wait_algorithm(struct target *target,
 			reg->valid = true;
 			reg->dirty = true;
 		}
+
+		reg = &armv7m->arm.core_cache->reg_list[i];
+
+		regvalue = buf_get_u32(reg->value, 0, 32);
+		if (regvalue != scratchpad->context[i]) {
+			LOG_DEBUG("restoring register %s with value 0x%8.8" PRIx32,
+				  reg->name,
+				  scratchpad->context[i]);
+			buf_set_u32(reg->value, 0, 32, scratchpad->context[i]);
+			reg->valid = 1;
+			reg->dirty = 1;
+		}
 	}
 
 	/* restore previous core mode */
@@ -757,9 +817,19 @@ int armv7m_wait_algorithm(struct target *target,
 		armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL].dirty = true;
 		armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL].valid = true;
 	}
+	if (scratchpad->core_mode != armv7m->arm.core_mode) {
+		struct reg *control = &armv7m->arm.core_cache->reg_list[ARMV7M_CONTROL];
 
-	armv7m->arm.core_mode = armv7m_algorithm_info->core_mode;
+		LOG_DEBUG("restoring core_mode: 0x%2.2x", scratchpad->core_mode);
+		buf_set_u32(control->value, 0, 1, scratchpad->core_mode);
+		control->dirty = 1;
+		control->valid = 1;
+	}
 
+	armv7m->arm.core_mode = scratchpad->core_mode;
+
+free_scratchpad:
+	target_free_algorithm_scratchpad(target);
 	return retval;
 }
 
