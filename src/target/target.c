@@ -2694,6 +2694,7 @@ int target_write_u8(struct target *target, target_addr_t address, uint8_t value)
 	return retval;
 }
 
+<<<<<<< HEAD
 int target_write_phys_u64(struct target *target, target_addr_t address, uint64_t value)
 {
 	int retval;
@@ -2757,6 +2758,45 @@ int target_write_phys_u8(struct target *target, target_addr_t address, uint8_t v
 		LOG_DEBUG("failed: %i", retval);
 
 	return retval;
+}
+
+int target_code_u8_to_working_area(struct target *target,
+				   const uint8_t *code, unsigned code_size,
+				   unsigned additional, struct working_area **area)
+{
+	assert(area != NULL);
+	assert(code != NULL);
+
+	int ret;
+	unsigned size = code_size + additional;
+
+	/* REVISIT this assumes size doesn't ever change.
+	 * That's usually correct; but there are boards with
+	 * both large and small page chips, where it won't be...
+	 */
+
+	/* make sure we have a working area */
+	if (*area == NULL) {
+		ret = target_alloc_working_area(target, size, area);
+		if (ret != ERROR_OK) {
+			LOG_DEBUG("no %d byte buffer", (int) size);
+			return ret;
+		}
+	}
+
+	/* copy code to work area */
+	return target_write_memory(target, (*area)->address, 1, code_size, code);
+}
+
+int target_code_u32_to_working_area(struct target *target,
+				    const uint32_t *code, unsigned code_size,
+				    unsigned additional, struct working_area **area)
+{
+	uint8_t code_buf[code_size];
+	/* buffer code in target endianness */
+	target_buffer_set_u32_array(target, code_buf, code_size / 4, code);
+
+	return target_code_u8_to_working_area(target, code_buf, code_size, additional, area);
 }
 
 static int find_target(struct command_invocation *cmd, const char *name)

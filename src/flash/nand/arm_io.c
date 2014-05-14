@@ -138,8 +138,9 @@ int arm_nandwrite(struct arm_nand_data *nand, uint8_t *data, int size)
 	}
 
 	if (nand->op != ARM_NAND_WRITE || !nand->copy_area) {
-		retval = arm_code_to_working_area(target, target_code_src, target_code_size,
-				nand->chunk_size, &nand->copy_area);
+		retval = target_code_u32_to_working_area(target, target_code_src, target_code_size,
+							 nand->chunk_size, &nand->copy_area);
+
 		if (retval != ERROR_OK)
 			return retval;
 	}
@@ -249,8 +250,8 @@ int arm_nandread(struct arm_nand_data *nand, uint8_t *data, uint32_t size)
 
 	/* create the copy area if not yet available */
 	if (nand->op != ARM_NAND_READ || !nand->copy_area) {
-		retval = arm_code_to_working_area(target, target_code_src, target_code_size,
-				nand->chunk_size, &nand->copy_area);
+		retval = target_code_u32_to_working_area(target, target_code_src, target_code_size,
+							 nand->chunk_size, &nand->copy_area);
 		if (retval != ERROR_OK)
 			return retval;
 	}
