@@ -19,6 +19,7 @@
 
 #include <helper/command.h>
 #include "target.h"
+#include "breakpoints.h"
 
 /**
  * @file
@@ -276,6 +277,8 @@ struct arm_algorithm {
 
 	enum arm_mode core_mode;
 	enum arm_state core_state;
+
+	enum breakpoint_type bp_type;
 };
 
 struct arm_reg {
@@ -319,6 +322,18 @@ int armv4_5_run_algorithm_inner(struct target *target,
 		unsigned int timeout_ms, void *arch_info,
 		int (*run_it)(struct target *target, uint32_t exit_point,
 				unsigned int timeout_ms, void *arch_info));
+
+int armv4_5_start_algorithm(struct target *target,
+		int num_mem_params, struct mem_param *mem_params,
+		int num_reg_params, struct reg_param *reg_params,
+		uint32_t entry_point, uint32_t exit_point,
+		void *arch_info);
+
+int armv4_5_wait_algorithm(struct target *target,
+		int num_mem_params, struct mem_param *mem_params,
+		int num_reg_params, struct reg_param *reg_params,
+		uint32_t exit_point,
+		int timeout_ms, void *arch_info);
 
 int arm_checksum_memory(struct target *target,
 		target_addr_t address, uint32_t count, uint32_t *checksum);
