@@ -860,6 +860,7 @@ static int cortex_a_internal_restore(struct target *target, bool current,
 	/* Make sure that the Armv7 gdb thumb fixups does not
 	 * kill the return address
 	 */
+<<<<<<< HEAD
 	switch (arm->core_state) {
 	case ARM_STATE_ARM:
 		resume_pc &= 0xFFFFFFFC;
@@ -879,6 +880,13 @@ static int cortex_a_internal_restore(struct target *target, bool current,
 		return ERROR_FAIL;
 	}
 	LOG_TARGET_DEBUG(target, "resume pc = 0x%08" PRIx32, resume_pc);
+=======
+
+	retval = arm_fixup_execution_address(arm->core_state, &resume_pc);
+	if (retval != ERROR_OK)
+		return retval;
+	LOG_DEBUG("resume pc = 0x%08" PRIx32, resume_pc);
+>>>>>>> 78b65bbf1 (arm: Add a helper function to switch CPU into desire state)
 	buf_set_u32(arm->pc->value, 0, 32, resume_pc);
 	arm->pc->dirty = true;
 	arm->pc->valid = true;
