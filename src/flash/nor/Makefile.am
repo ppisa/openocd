@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+AM_CPPFLAGS += -I$(top_srcdir)/contrib/loaders/flash/f0xx/compiled
+
 noinst_LTLIBRARIES += %D%/libocdflashnor.la
 %C%_libocdflashnor_la_SOURCES = \
 	%D%/core.c \
@@ -9,6 +11,7 @@ noinst_LTLIBRARIES += %D%/libocdflashnor.la
 	$(NORHEADERS)
 
 NOR_DRIVERS = \
+<<<<<<< HEAD
 	%D%/aduc702x.c \
 	%D%/aducm360.c \
 	%D%/ambiqmicro.c \
@@ -87,6 +90,7 @@ NOR_DRIVERS = \
 	%D%/xmc1xxx.c \
 	%D%/xmc4xxx.c \
 	%D%/hpm_xpi.c
+	%D%/f0xx.c
 
 NORHEADERS = \
 	%D%/artery.h \
