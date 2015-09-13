@@ -11,7 +11,6 @@ noinst_LTLIBRARIES += %D%/libocdflashnor.la
 	$(NORHEADERS)
 
 NOR_DRIVERS = \
-<<<<<<< HEAD
 	%D%/aduc702x.c \
 	%D%/aducm360.c \
 	%D%/ambiqmicro.c \
@@ -89,7 +88,7 @@ NOR_DRIVERS = \
 	%D%/xcf.c \
 	%D%/xmc1xxx.c \
 	%D%/xmc4xxx.c \
-	%D%/hpm_xpi.c
+	%D%/hpm_xpi.c \
 	%D%/f0xx.c
 
 NORHEADERS = \
@@ -108,4 +107,7 @@ NORHEADERS = \
 	%D%/spi.h \
 	%D%/stm32l4x.h \
 	%D%/stmqspi.h \
-	%D%/msp432.h
+	%D%/msp432.h \
+	%D%/f0xx.h
+
+MAINTAINERCLEANFILES = $(srcdir)/Makefile.in
