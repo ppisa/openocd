@@ -204,6 +204,8 @@ struct target {
 	/* file-I/O information for host to do syscall */
 	struct gdb_fileio_info *fileio_info;
 
+	void *algorithm_scratchpad;
+
 	char *gdb_port_override;			/* target-specific override for gdb_port */
 
 	int gdb_max_connections;			/* max number of simultaneous gdb connections */
@@ -567,9 +569,27 @@ int target_wait_algorithm(struct target *target,
 		void *arch_info);
 
 /**
+ * Allocate a chunk of memory that algorithm can use as a scratchpad
+ * and save information needed to return @a target to its original
+ * state after execution is finished
+ *
+ * Function returns pointer to a memory allocated on success and NULL
+ * pointer on failure
+ */
+void *target_allocate_algorithm_scratchpad(struct target *target, size_t size);
+/**
+ * Free the memory allocated for algorithm scratchpad
+ */
+void target_free_algorithm_scratchpad(struct target *target);
+/**
+ * Get previously allocated scratchpad area
+ */
+void *target_get_algorithm_scratchpad(struct target *target);
+/**
  * This routine is a wrapper for asynchronous algorithms.
  *
  */
+
 int target_run_flash_async_algorithm(struct target *target,
 		const uint8_t *buffer, uint32_t count, int block_size,
 		int num_mem_params, struct mem_param *mem_params,
@@ -771,6 +791,37 @@ int target_write_u64(struct target *target, target_addr_t address, uint64_t valu
 int target_write_u32(struct target *target, target_addr_t address, uint32_t value);
 int target_write_u16(struct target *target, target_addr_t address, uint16_t value);
 int target_write_u8(struct target *target, target_addr_t address, uint8_t value);
+
+/**
+ * Copies code to a working area.  This will allocate room for the code plus the
+ * additional amount requested if the working area pointer is null.
+ *
+ * @param target Pointer to the target to copy code to
+ * @param code Pointer to the code area to be copied
+ * @param code_size Size of the code being copied
+ * @param additional Size of the additional area to be allocated in addition to
+ *                   code
+ * @param area Pointer to a pointer to a working area to copy code to
+ * @return Success or failure of the operation
+ */
+int target_code_u8_to_working_area(struct target *target,
+				   const uint8_t *code, unsigned code_size,
+				   unsigned additional, struct working_area **area);
+/**
+ * Copies code to a working area.  This will allocate room for the code plus the
+ * additional amount requested if the working area pointer is null.
+ *
+ * @param target Pointer to the target to copy code to
+ * @param code Pointer to the code area to be copied
+ * @param code_size Size of the code being copied
+ * @param additional Size of the additional area to be allocated in addition to
+ *                   code
+ * @param area Pointer to a pointer to a working area to copy code to
+ * @return Success or failure of the operation
+ */
+int target_code_u32_to_working_area(struct target *target,
+				    const uint32_t *code, unsigned code_size,
+				    unsigned additional, struct working_area **area);
 
 int target_write_phys_u64(struct target *target, target_addr_t address, uint64_t value);
 int target_write_phys_u32(struct target *target, target_addr_t address, uint32_t value);

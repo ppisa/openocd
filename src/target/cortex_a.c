@@ -290,7 +290,8 @@ static int cortex_a_exec_opcode(struct target *target,
 
 	dscr = dscr_p ? *dscr_p : 0;
 
-	LOG_DEBUG("exec opcode 0x%08" PRIx32, opcode);
+	// TODO: reactivate this line, it is just for me to disable full log file
+//	LOG_DEBUG("exec opcode 0x%08" PRIx32, opcode);
 
 	/* Wait for InstrCompl bit to be set */
 	retval = cortex_a_wait_instrcmpl(target, dscr_p, false);
@@ -860,25 +861,13 @@ static int cortex_a_internal_restore(struct target *target, bool current,
 	/* Make sure that the Armv7 gdb thumb fixups does not
 	 * kill the return address
 	 */
-	switch (arm->core_state) {
-	case ARM_STATE_ARM:
-		resume_pc &= 0xFFFFFFFC;
-		break;
-	case ARM_STATE_THUMB:
-	case ARM_STATE_THUMB_EE:
-		/* When the return address is loaded into PC
-		 * bit 0 must be 1 to stay in Thumb state
-		 */
-		resume_pc |= 0x1;
-		break;
-	case ARM_STATE_JAZELLE:
-		LOG_TARGET_ERROR(target, "How do I resume into Jazelle state??");
-		return ERROR_FAIL;
-	case ARM_STATE_AARCH64:
-		LOG_TARGET_ERROR(target, "Shouldn't be in AARCH64 state");
-		return ERROR_FAIL;
+	retval = arm_fixup_execution_address(arm->core_state, &resume_pc);
+	if (retval != ERROR_OK) {
+		LOG_ERROR("Error in arm_fixup_execution_address()");
+		return retval;
 	}
-	LOG_TARGET_DEBUG(target, "resume pc = 0x%08" PRIx32, resume_pc);
+
+	LOG_TARGET_DEBUG("resume pc = 0x%08" PRIx32, resume_pc);
 	buf_set_u32(arm->pc->value, 0, 32, resume_pc);
 	arm->pc->dirty = true;
 	arm->pc->valid = true;
@@ -3483,7 +3472,9 @@ struct target_type cortexa_target = {
 	.checksum_memory = arm_checksum_memory,
 	.blank_check_memory = arm_blank_check_memory,
 
+	.start_algorithm = armv4_5_start_algorithm,
 	.run_algorithm = armv4_5_run_algorithm,
+	.wait_algorithm = armv4_5_wait_algorithm,
 
 	.add_breakpoint = cortex_a_add_breakpoint,
 	.add_context_breakpoint = cortex_a_add_context_breakpoint,
@@ -3560,7 +3551,9 @@ struct target_type cortexr4_target = {
 	.checksum_memory = arm_checksum_memory,
 	.blank_check_memory = arm_blank_check_memory,
 
+	.start_algorithm = armv4_5_start_algorithm,
 	.run_algorithm = armv4_5_run_algorithm,
+	.wait_algorithm = armv4_5_wait_algorithm,
 
 	.add_breakpoint = cortex_a_add_breakpoint,
 	.add_context_breakpoint = cortex_a_add_context_breakpoint,

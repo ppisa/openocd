@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+AM_CPPFLAGS += -I$(top_srcdir)/contrib/loaders/flash/f0xx/compiled
+
 noinst_LTLIBRARIES += %D%/libocdflashnor.la
 %C%_libocdflashnor_la_SOURCES = \
 	%D%/core.c \
@@ -33,6 +35,7 @@ NOR_DRIVERS = \
 	%D%/em357.c \
 	%D%/eneispif.c \
 	%D%/esirisc_flash.c \
+	%D%/f0xx.c \
 	%D%/faux.c \
 	%D%/fespi.c \
 	%D%/fm3.c \

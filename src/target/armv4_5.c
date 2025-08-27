@@ -28,6 +28,14 @@
 #include "register.h"
 #include "semihosting_common.h"
 
+struct armv4_5_algorithm_scratchpad {
+	enum arm_state core_state;
+// TOOD: Move the scratchpad to the stack, much easier than this?
+// See: https://review.openocd.org/c/openocd/+/2284/1/src/target/armv7m.c
+	uint32_t context[17];
+	uint32_t cpsr;
+	struct arm_algorithm arm_algorithm_info;
+};
 /* offsets into armv4_5 core register cache */
 enum {
 /*	ARMV4_5_CPSR = 31, */
@@ -1369,6 +1377,33 @@ int arm_get_gdb_reg_list(struct target *target,
 	}
 }
 
+static void armv4_5_restore_cpsr_from_scratchpad(struct arm *arm,
+						 const struct armv4_5_algorithm_scratchpad *scratchpad)
+{
+	arm_set_cpsr(arm, scratchpad->cpsr);
+	arm->cpsr->dirty = 1;
+	arm->cpsr->valid = 1;
+}
+static void armv4_5_restore_registers_from_scratchpad(struct arm *arm,
+						      const struct armv4_5_algorithm_scratchpad *scratchpad)
+{
+	/* restore everything we saved before (17 or 18 registers) */
+	for (unsigned int i = 0; i < ARRAY_SIZE(scratchpad->context); i++) {
+		uint32_t regvalue;
+		struct reg *r = &ARMV4_5_CORE_REG_MODE(arm->core_cache,
+						       scratchpad->arm_algorithm_info.core_mode,
+						       i);
+		regvalue = buf_get_u32(r->value, 0, 32);
+		if (regvalue != scratchpad->context[i]) {
+			LOG_DEBUG("restoring register %s with value 0x%8.8" PRIx32 "",
+				  r->name, scratchpad->context[i]);
+			buf_set_u32(r->value, 0, 32, scratchpad->context[i]);
+			r->valid = 1;
+			r->dirty = 1;
+		}
+	}
+}
+
 /* wait for execution to complete and check exit point */
 static int armv4_5_run_algorithm_completion(struct target *target,
 	uint32_t exit_point,
@@ -1401,43 +1436,62 @@ static int armv4_5_run_algorithm_completion(struct target *target,
 	return ERROR_OK;
 }
 
-int armv4_5_run_algorithm_inner(struct target *target,
-	int num_mem_params, struct mem_param *mem_params,
-	int num_reg_params, struct reg_param *reg_params,
-	uint32_t entry_point, uint32_t exit_point,
-	unsigned int timeout_ms, void *arch_info,
-	int (*run_it)(struct target *target, uint32_t exit_point,
-	unsigned int timeout_ms, void *arch_info))
+int armv4_5_start_algorithm(struct target *target,
+			    int num_mem_params, struct mem_param *mem_params,
+			    int num_reg_params, struct reg_param *reg_params,
+			    target_addr_t entry_point, target_addr_t exit_point,
+			    void *arch_info)
 {
 	struct arm *arm = target_to_arm(target);
 	struct arm_algorithm *arm_algorithm_info = arch_info;
-	enum arm_state core_state = arm->core_state;
+//	enum arm_state core_state = arm->core_state;
 	uint32_t context[17];
-	uint32_t cpsr;
+//	uint32_t cpsr;
 	int exit_breakpoint_size = 0;
 	int retval = ERROR_OK;
+	assert(arm_algorithm_info->core_state == ARM_STATE_ARM ||
+	       arm_algorithm_info->core_state == ARM_STATE_THUMB);
+	assert(arm_algorithm_info->bp_type == BKPT_HARD ||
+	       arm_algorithm_info->bp_type == BKPT_SOFT);
+	struct armv4_5_algorithm_scratchpad *scratchpad;
+	scratchpad = target_allocate_algorithm_scratchpad(target,
+							  sizeof(struct armv4_5_algorithm_scratchpad));
+	if (!scratchpad) {
+		LOG_ERROR("can't allocate a scratchpad area to run the algorithm");
+		return ERROR_FAIL;
+	}
+	scratchpad->core_state = arm->core_state;
+	scratchpad->arm_algorithm_info = *arm_algorithm_info;
 
 	LOG_TARGET_DEBUG(target, "Running algorithm");
 
 	if (arm_algorithm_info->common_magic != ARM_COMMON_MAGIC) {
 		LOG_TARGET_ERROR(target, "current target isn't an ARMV4/5 target");
-		return ERROR_TARGET_INVALID;
+		retval = ERROR_TARGET_INVALID;
+		target_free_algorithm_scratchpad(target);
+		return retval;
 	}
 
 	if (target->state != TARGET_HALTED) {
 		LOG_TARGET_ERROR(target, "not halted (run target algo)");
-		return ERROR_TARGET_NOT_HALTED;
+		retval = ERROR_TARGET_NOT_HALTED;
+		target_free_algorithm_scratchpad(target);
+		return retval;
 	}
 
 	if (!is_arm_mode(arm->core_mode)) {
 		LOG_TARGET_ERROR(target, "not a valid arm core mode - communication failure?");
-		return ERROR_FAIL;
+		retval = ERROR_FAIL;
+		target_free_algorithm_scratchpad(target);
+		return retval;
 	}
 
 	/* armv5 and later can terminate with BKPT instruction; less overhead */
 	if (!exit_point && arm->arch == ARM_ARCH_V4) {
 		LOG_TARGET_ERROR(target, "ARMv4 target needs HW breakpoint location");
-		return ERROR_FAIL;
+		retval = ERROR_FAIL;
+		target_free_algorithm_scratchpad(target);
+		return retval;
 	}
 
 	/* save r0..pc, cpsr-or-spsr, and then cpsr-for-sure;
@@ -1453,15 +1507,15 @@ int armv4_5_run_algorithm_inner(struct target *target,
 				arm_algorithm_info->core_mode);
 		context[i] = buf_get_u32(r->value, 0, 32);
 	}
-	cpsr = buf_get_u32(arm->cpsr->value, 0, 32);
+	scratchpad->cpsr = buf_get_u32(arm->cpsr->value, 0, 32);
 
 	for (int i = 0; i < num_mem_params; i++) {
-		if (mem_params[i].direction == PARAM_IN)
-			continue;
 		retval = target_write_buffer(target, mem_params[i].address, mem_params[i].size,
-				mem_params[i].value);
-		if (retval != ERROR_OK)
+					     mem_params[i].value);
+		if (retval != ERROR_OK) {
+			target_free_algorithm_scratchpad(target);
 			return retval;
+		}
 	}
 
 	for (int i = 0; i < num_reg_params; i++) {
@@ -1471,18 +1525,20 @@ int armv4_5_run_algorithm_inner(struct target *target,
 		struct reg *reg = register_get_by_name(arm->core_cache, reg_params[i].reg_name, false);
 		if (!reg) {
 			LOG_TARGET_ERROR(target, "BUG: register '%s' not found", reg_params[i].reg_name);
-			return ERROR_COMMAND_SYNTAX_ERROR;
+			retval = ERROR_COMMAND_SYNTAX_ERROR;
+			goto restore_registers;
 		}
 
 		if (reg->size != reg_params[i].size) {
 			LOG_TARGET_ERROR(target, "BUG: register '%s' size doesn't match reg_params[i].size",
-				reg_params[i].reg_name);
-			return ERROR_COMMAND_SYNTAX_ERROR;
+				  reg_params[i].reg_name);
+			retval = ERROR_COMMAND_SYNTAX_ERROR;
+			goto restore_registers;
 		}
 
 		retval = armv4_5_set_core_reg(reg, reg_params[i].value);
 		if (retval != ERROR_OK)
-			return retval;
+			goto restore_registers;
 	}
 
 	arm->core_state = arm_algorithm_info->core_state;
@@ -1494,7 +1550,6 @@ int armv4_5_run_algorithm_inner(struct target *target,
 		LOG_TARGET_ERROR(target, "BUG: can't execute algorithms when not in ARM or Thumb state");
 		return ERROR_COMMAND_SYNTAX_ERROR;
 	}
-
 	if (arm_algorithm_info->core_mode != ARM_MODE_ANY) {
 		LOG_TARGET_DEBUG(target, "setting core_mode: 0x%2.2x",
 			arm_algorithm_info->core_mode);
@@ -1510,34 +1565,56 @@ int armv4_5_run_algorithm_inner(struct target *target,
 				exit_breakpoint_size, BKPT_HARD);
 		if (retval != ERROR_OK) {
 			LOG_TARGET_ERROR(target, "can't add HW breakpoint to terminate algorithm");
-			return ERROR_TARGET_FAILURE;
+			retval = ERROR_TARGET_FAILURE;
+			goto restore_cpsr_and_state;
 		}
 	}
 
 	retval = target_resume(target, false, entry_point, true, true);
-	if (retval != ERROR_OK)
+	if (retval == ERROR_OK)
 		return retval;
-	retval = run_it(target, exit_point, timeout_ms, arch_info);
 
 	if (exit_point)
 		breakpoint_remove(target, exit_point);
 
-	if (retval != ERROR_OK)
-		return retval;
+restore_cpsr_and_state:
+	arm->core_state = scratchpad->core_state;
+	armv4_5_restore_cpsr_from_scratchpad(arm, scratchpad);
 
+restore_registers:
+	armv4_5_restore_registers_from_scratchpad(arm, scratchpad);
+
+	return retval;
+}
+
+
+static int armv4_5_algorithm_epilogue(struct target *target,
+				      int num_mem_params, struct mem_param *mem_params,
+				      int num_reg_params, struct reg_param *reg_params,
+				      uint32_t exit_point)
+{
+	int retval;
+	const struct armv4_5_algorithm_scratchpad *scratchpad;
+	struct arm *arm;
+	retval = ERROR_OK;
+	arm = target_to_arm(target);
+	scratchpad = target_get_algorithm_scratchpad(target);
+	if (!scratchpad) {
+		LOG_ERROR("scratchpad area was not previously allocated");
+		return ERROR_FAIL;
+	}
+	if (exit_point)
+		breakpoint_remove(target, exit_point);
 	for (int i = 0; i < num_mem_params; i++) {
 		if (mem_params[i].direction != PARAM_OUT) {
-			int retvaltemp = target_read_buffer(target, mem_params[i].address,
-					mem_params[i].size,
-					mem_params[i].value);
-			if (retvaltemp != ERROR_OK)
-				retval = retvaltemp;
+			retval = target_read_buffer(target,
+						 mem_params[i].address,
+						 mem_params[i].size,
+						 mem_params[i].value);
 		}
 	}
-
 	for (int i = 0; i < num_reg_params; i++) {
 		if (reg_params[i].direction != PARAM_OUT) {
-
 			struct reg *reg = register_get_by_name(arm->core_cache,
 					reg_params[i].reg_name,
 					false);
@@ -1559,32 +1636,78 @@ int armv4_5_run_algorithm_inner(struct target *target,
 		}
 	}
 
-	/* restore everything we saved before (17 or 18 registers) */
-	for (unsigned int i = 0; i < ARRAY_SIZE(context); i++) {
-		uint32_t regvalue;
-		regvalue = buf_get_u32(ARMV4_5_CORE_REG_MODE(arm->core_cache,
-				arm_algorithm_info->core_mode, i).value, 0, 32);
-		if (regvalue != context[i]) {
-			LOG_DEBUG("restoring register %s with value 0x%8.8" PRIx32,
-				ARMV4_5_CORE_REG_MODE(arm->core_cache,
-				arm_algorithm_info->core_mode, i).name, context[i]);
-			buf_set_u32(ARMV4_5_CORE_REG_MODE(arm->core_cache,
-				arm_algorithm_info->core_mode, i).value, 0, 32, context[i]);
-			ARMV4_5_CORE_REG_MODE(arm->core_cache, arm_algorithm_info->core_mode,
-				i).valid = true;
-			ARMV4_5_CORE_REG_MODE(arm->core_cache, arm_algorithm_info->core_mode,
-				i).dirty = true;
-		}
-	}
-
-	arm_set_cpsr(arm, cpsr);
+	arm_set_cpsr(arm, scratchpad->cpsr);
 	arm->cpsr->dirty = true;
 
-	arm->core_state = core_state;
-
+	arm->core_state = scratchpad->core_state;
+	armv4_5_restore_registers_from_scratchpad(arm, scratchpad);
+	armv4_5_restore_cpsr_from_scratchpad(arm, scratchpad);
+	arm->core_state = scratchpad->core_state;
+	target_free_algorithm_scratchpad(target);
 	return retval;
 }
 
+int armv4_5_wait_algorithm(struct target *target,
+			   int num_mem_params, struct mem_param *mem_params,
+			   int num_reg_params, struct reg_param *reg_params,
+			   target_addr_t exit_point, unsigned int timeout_ms,
+			   void *arch_info)
+{
+	int ret, err;
+	struct arm *arm = target_to_arm(target);
+	ret = target_wait_state(target, TARGET_HALTED, timeout_ms);
+	if (ret != ERROR_OK ||
+	    target->state != TARGET_HALTED) {
+		ret = target_halt(target);
+		if (ret != ERROR_OK) {
+			target_free_algorithm_scratchpad(target);
+			return ret;
+		}
+		ret = target_wait_state(target, TARGET_HALTED, 500);
+		if (ret != ERROR_OK) {
+			target_free_algorithm_scratchpad(target);
+			return ret;
+		}
+		ret = ERROR_TARGET_TIMEOUT;
+	} else {
+		/* fast exit: ARMv5+ code can use BKPT */
+		if (exit_point && buf_get_u32(arm->pc->value, 0, 32) != exit_point) {
+			LOG_WARNING(
+				"target reentered debug state, but not at the desired exit point: 0x%4.4" PRIx32 "",
+				buf_get_u32(arm->pc->value, 0, 32));
+			ret = ERROR_TARGET_TIMEOUT;
+		}
+	}
+	err = armv4_5_algorithm_epilogue(target,
+					 num_mem_params, mem_params,
+					 num_reg_params, reg_params,
+					 exit_point);
+	return ret ?: err;
+}
+
+int armv4_5_run_algorithm_inner(struct target *target,
+				int num_mem_params, struct mem_param *mem_params,
+				int num_reg_params, struct reg_param *reg_params,
+				uint32_t entry_point, uint32_t exit_point,
+				unsigned int timeout_ms, void *arch_info,
+				int (*run_it)(struct target *target, uint32_t exit_point,
+					      unsigned int timeout_ms, void *arch_info))
+{
+	int ret, err;
+	ret = armv4_5_start_algorithm(target,
+					 num_mem_params, mem_params,
+					 num_reg_params, reg_params,
+					 entry_point, exit_point,
+					 arch_info);
+	if (ret != ERROR_OK)
+		return ret;
+	ret = run_it(target, exit_point, timeout_ms, arch_info);
+	err = armv4_5_algorithm_epilogue(target,
+					 num_mem_params, mem_params,
+					 num_reg_params, reg_params,
+					 exit_point);
+	return ret ?: err;
+}
 int armv4_5_run_algorithm(struct target *target,
 	int num_mem_params,
 	struct mem_param *mem_params,
