@@ -1,13 +1,21 @@
 ifneq ($(MAKECMDGOALS), clean)
+ifeq ($(FAPI_PATH),)
+$(warning FAPI_PATH is not defined. See README for more information.)
 FAPI_PATH = F021FLASHAPI/02.01.01/
+$(warning using default FAPI_PATH=$(FAPI_PATH))
 endif
+endif
+
+F021_API_LIB ?= F021_API_CortexR4_BE.lib
 
 MCU    ?= tms570
 DEVICE  = $(shell echo $(MCU) | tr a-z A-Z)
 TARGET  = $(MCU)-helper
 
 SRCS    = main.c printf.c
-OBJS    = $(SRCS:.c=.o)
+SOBJS   = $(filter %.o,$(SRCS:%.S=%.o))
+COBJS   = $(filter %.o,$(SRCS:%.c=%.o))
+OBJS    = $(SOBJS) $(COBJS)
 PREFIX ?= arm-none-eabi-
 
 OBJCOPY = $(PREFIX)objcopy
@@ -25,6 +33,14 @@ ifneq ($(DEBUG),)
 CFLAGS += -DDEBUG
 endif
 
+ifeq ($(wildcard $(FAPI_PATH)/include/F021.h),)
+$(error FAPI_PATH incorrect, no file include/F021.h found there)
+endif
+
+ifeq ($(wildcard $(FAPI_PATH)/$(F021_API_LIB)),)
+$(error FAPI_PATH incorrect, no file $(F021_API_LIB) found there)
+endif
+
 LDFLAGS =  $(CPU_FLAGS) -g -gdwarf-2 \
 	   -T$(MCU).ld -Tsections.ld \
 	   -Wl,-Map=$(TARGET).map
@@ -37,10 +53,13 @@ all:	 compiled/$(TARGET).h $(TARGET).lss
 compiled/$(TARGET).h: $(TARGET).elf
 	python elf-to-h.py $< > $@
 
-$(OBJS): %.o: %.c
+$(COBJS): %.o: %.c
 	$(CC) $(CFLAGS) $(INCDIR) -c $<
 
-$(TARGET).elf: $(OBJS) ${FAPI_PATH}/F021_API_CortexR4_BE.lib
+$(SOBJS): %.o: %.S
+	$(CC) $(CFLAGS) $(INCDIR) -c $<
+
+$(TARGET).elf: $(OBJS) $(FAPI_PATH)/$(F021_API_LIB)
 	$(Q)$(CC) $^ $(LDFLAGS) -o $@
 
 $(TARGET).lss: $(TARGET).elf
