@@ -863,11 +863,11 @@ static int cortex_a_internal_restore(struct target *target, bool current,
 	 */
 	retval = arm_fixup_execution_address(arm->core_state, &resume_pc);
 	if (retval != ERROR_OK) {
-		LOG_ERROR("Error in arm_fixup_execution_address()");
+		LOG_TARGET_ERROR(target, "Error in arm_fixup_execution_address()");
 		return retval;
 	}
 
-	LOG_TARGET_DEBUG("resume pc = 0x%08" PRIx32, resume_pc);
+	LOG_TARGET_DEBUG(target, "resume pc = 0x%08" PRIx32, resume_pc);
 	buf_set_u32(arm->pc->value, 0, 32, resume_pc);
 	arm->pc->dirty = true;
 	arm->pc->valid = true;
