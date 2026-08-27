@@ -4,7 +4,7 @@ import ntpath
 import sys
 
 # FIXME: explain why this is needed:
-SWAP_ENDIANESS_FOR_TEXT_SECTION = True
+SWAP_ENDIANESS_FOR_TEXT_SECTION = False
 
 try:
     from elftools.elf.elffile import ELFFile

@@ -8,6 +8,10 @@ endif
 
 F021_API_LIB ?= F021_API_CortexR4_BE.lib
 
+ifneq ($(filter %_BE %_be,$(basename $(F021_API_LIB))),)
+TARGET_BE = 1
+endif
+
 MCU    ?= tms570
 DEVICE  = $(shell echo $(MCU) | tr a-z A-Z)
 TARGET  = $(MCU)-helper
@@ -25,8 +29,12 @@ OBJDUMP = $(PREFIX)objdump
 RM = rm
 CP = cp
 
-CFLAGS  = -Wall -std=gnu99 -O0 -flto -fshort-wchar -g -D$(DEVICE)
-CPU_FLAGS = -mthumb -march=armv7-r -mtune=cortex-r4 -mbig-endian -nostdlib
+CFLAGS  = -Wall -std=gnu99 -O0 -fno-lto -fshort-wchar -g -D$(DEVICE)
+CPU_FLAGS = -mthumb -march=armv7-r -mtune=cortex-r4 -nostdlib
+ifeq ($(TARGET_BE),1)
+CPU_FLAGS += -mbe32 -mbig-endian
+endif
+
 CFLAGS += $(CPU_FLAGS)
 
 ifneq ($(DEBUG),)
