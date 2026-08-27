@@ -215,8 +215,15 @@ static unsigned int sector_capacity_4[4] = {
 	16, 16, 16, 16
 };
 /* Sector capacities.  See Table 2.4 in section 2.2.3.1 of SPNU515C */
-static unsigned int sector_capacity_16[16] = {
+static unsigned int sector_capacity_16_tms570ls12x[16] = {
 	16, 16, 16, 16, 16, 16, 32, 128, 128, 128, 128, 128, 128, 128, 128, 128
+};
+/* Sector capacities. See Table  6-29 in section 6.10.1 of SPNS195C */
+static unsigned int sector_capacity_16[16] = {
+	16, 16, 16, 16, 16, 16, 32, 128, 128, 128, 256, 256, 256, 256, 256, 256
+};
+static unsigned int sector_capacity_16_2[16] = {
+	128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128
 };
 
 struct f0xx_flash_bank {
@@ -421,7 +428,7 @@ static int f0xx_measure_hclk(struct flash_bank *bank, unsigned int *hclk)
 				     tms570_helper_f0xx_do_perf_counting,
 				     100,
 				     &algorithm,
-				     500,
+				     5000,
 				     &clocks_per_iteration, NULL,
 				     1, N1);
 		if (ret != ERROR_OK) {
@@ -452,7 +459,7 @@ static int f0xx_measure_hclk(struct flash_bank *bank, unsigned int *hclk)
 				     tms570_helper_f0xx_do_perf_counting,
 				     100,
 				     &algorithm,
-				     1000,
+				     60000,
 				     NULL, NULL,
 				     1, N2);
 		if (ret != ERROR_OK) {
