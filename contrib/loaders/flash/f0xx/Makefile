@@ -16,7 +16,7 @@ MCU    ?= tms570
 DEVICE  = $(shell echo $(MCU) | tr a-z A-Z)
 TARGET  = $(MCU)-helper
 
-SRCS    = main.c printf.c
+SRCS    = main.c printf.c start.S
 SOBJS   = $(filter %.o,$(SRCS:%.S=%.o))
 COBJS   = $(filter %.o,$(SRCS:%.c=%.o))
 OBJS    = $(SOBJS) $(COBJS)

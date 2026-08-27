@@ -24,7 +24,9 @@ SECTIONS
 		__bss_start__ = .;
 		*(.bss*)
 		*(COMMON)
+		. = . + 0x100;
 		. = ALIGN(4);
+		sp_initial_value = .;
 		__bss_end__ = .;
 	} > RAM
 }
